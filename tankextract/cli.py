@@ -150,20 +150,41 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.self_test:
-        return _self_test(args)
-
-    if not args.input or not args.output:
+    if not args.self_test and (not args.input or not args.output):
         parser.error("请提供 --input 和 --output，或使用 --self-test")
 
-    options = _options_from_args(args)
-    try:
-        tanks = run(Path(args.input), Path(args.output), options)
-    except (FileNotFoundError, ValueError, RuntimeError) as exc:
-        print(f"错误: {exc}", file=sys.stderr)
-        return 1
-    _print_summary(tanks)
-    return 0
+    output = Path(args.output or "tankextract-selftest")
+    from tankextract.runlog import RunLog
+
+    code = 1
+    with RunLog(output, _logged_command(argv)) as record:
+        try:
+            state = "frozen" if getattr(sys, "frozen", False) else "source"
+            print(f"tankextract {__version__} {state}")
+            if args.self_test:
+                code = _self_test(args)
+            else:
+                options = _options_from_args(args)
+                tanks = run(Path(args.input), Path(args.output), options)
+                _print_summary(tanks)
+                code = 0
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            code = 1
+        except Exception:
+            import traceback
+
+            traceback.print_exc()
+            code = 1
+        record.exit_code = code
+    return code
+
+
+def _logged_command(argv: list[str] | None) -> list[str]:
+    if argv is None:
+        return list(sys.argv)
+    program = Path(sys.argv[0]).name if sys.argv else "tankextract"
+    return [program, *argv]
 
 
 def _load_corrections(path: str | None):

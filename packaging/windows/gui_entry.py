@@ -19,6 +19,34 @@ def cli_command() -> list[str]:
     return [sys.executable, "-m", "tankextract"]
 
 
+def write_launch_log(output: Path, command: list[str], message: str, stamp: str | None = None) -> Path:
+    """Log a failure that happens before tankextract.exe starts.
+
+    The filename matches the CLI log: ``提取日志_YYYYMMDD_HHMMSS.txt``, with
+    ``_2``, ``_3``, ... when that name is already there.
+    """
+    from datetime import datetime
+
+    output.mkdir(parents=True, exist_ok=True)
+    stamp = stamp or datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = output / f"提取日志_{stamp}.txt"
+    index = 2
+    while path.exists():
+        path = output / f"提取日志_{stamp}_{index}.txt"
+        index += 1
+    started = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    path.write_text(
+        f"开始时间: {started}\n"
+        f"命令: {' '.join(command)}\n\n"
+        f"{message.rstrip()}\n"
+        f"结束时间: {started}\n"
+        f"退出码: 1\n"
+        f"日志文件: {path}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def bundled_blender() -> str:
     if not getattr(sys, "frozen", False):
         return ""
@@ -140,7 +168,6 @@ def main() -> None:
             argv.extend(["--exclude", text])
         cmd = cli_command() + argv
         log.delete("1.0", "end")
-        log.insert("end", "命令: " + " ".join(cmd) + "\n\n")
         run_button.state(["disabled"])
 
         def worker() -> None:
@@ -154,7 +181,9 @@ def main() -> None:
                     errors="replace",
                 )
             except OSError as exc:
-                root.after(0, lambda: log.insert("end", f"无法启动：{exc}\n"))
+                path = write_launch_log(Path(dst), cmd, f"无法启动：{exc}")
+                text = path.read_text(encoding="utf-8")
+                root.after(0, lambda: (log.insert("end", text), log.see("end")))
                 root.after(0, lambda: run_button.state(["!disabled"]))
                 return
 
@@ -162,8 +191,7 @@ def main() -> None:
                 assert proc.stdout is not None
                 for line in proc.stdout:
                     root.after(0, lambda text=line: (log.insert("end", text), log.see("end")))
-                code = proc.wait()
-                root.after(0, lambda: log.insert("end", f"\n结束，退出码 {code}\n"))
+                proc.wait()
                 root.after(0, lambda: run_button.state(["!disabled"]))
 
             threading.Thread(target=read, daemon=True).start()

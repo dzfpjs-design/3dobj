@@ -191,17 +191,15 @@ def launch() -> None:
         old_out, old_err = sys.stdout, sys.stderr
         sys.stdout = out
         sys.stderr = out
-        code = 1
         try:
-            code = cli_main(argv)
+            cli_main(argv)
         except SystemExit as exc:
             code = int(exc.code) if isinstance(exc.code, int) else 1
+            messages.put(f"\n结束，退出码 {code}\n")
         except Exception:
             messages.put(traceback.format_exc())
-            code = 1
         finally:
             sys.stdout, sys.stderr = old_out, old_err
-            messages.put(f"\n结束，退出码 {code}\n")
             running["on"] = False
 
     def start() -> None:
